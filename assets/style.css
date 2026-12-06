@@ -1,0 +1,6 @@
+body { background:#f7f8fa; }
+.hero { background:linear-gradient(120deg,#102a43,#256d85); color:white; border-radius:18px; padding:48px 34px; }
+.product-card { border:0; border-radius:14px; overflow:hidden; height:100%; }
+.product-card img { height:190px; object-fit:cover; background:#e9ecef; }
+.metric { border:0; border-radius:14px; }
+.metric .number { font-size:1.65rem; font-weight:700; }
