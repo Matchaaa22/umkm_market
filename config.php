@@ -1,13 +1,15 @@
 <?php
 // Konfigurasi koneksi database
-$host = 'localhost';
-$db   = 'umkm_market';
-$user = 'root';
-$pass = '';
+// Nilai dibaca dari environment (Docker/Coolify); fallback ke default XAMPP lokal.
+$host = getenv('DB_HOST') ?: 'localhost';
+$port = getenv('DB_PORT') ?: '3306';
+$db   = getenv('DB_NAME') ?: 'umkm_market';
+$user = getenv('DB_USER') ?: 'root';
+$pass = getenv('DB_PASSWORD') !== false ? getenv('DB_PASSWORD') : '';
 
 try {
     $pdo = new PDO(
-        "mysql:host=$host;dbname=$db;charset=utf8mb4",
+        "mysql:host=$host;port=$port;dbname=$db;charset=utf8mb4",
         $user,
         $pass,
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,

@@ -509,7 +509,7 @@ include 'header.php';
 
             <form method="POST" enctype="multipart/form-data">
 
-                <input type="hidden" name="csrf_token"
+                <input type="hidden" name="csrf"
                     value="<?= e(csrf_token()) ?>">
 
                 <input type="hidden" name="action"
@@ -790,7 +790,7 @@ include 'header.php';
                                         <form method="POST">
 
                                             <input type="hidden"
-                                                name="csrf_token"
+                                                name="csrf"
                                                 value="<?= e(csrf_token()) ?>">
 
                                             <input type="hidden"
@@ -814,7 +814,7 @@ include 'header.php';
                                             onsubmit="return confirm('Yakin ingin menghapus produk ini?')">
 
                                             <input type="hidden"
-                                                name="csrf_token"
+                                                name="csrf"
                                                 value="<?= e(csrf_token()) ?>">
 
                                             <input type="hidden"
