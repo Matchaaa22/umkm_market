@@ -108,9 +108,11 @@ $nav_user = current_user();
 
                 <?php if ($nav_user): ?>
 
-                    <span class="text-white small">
+                    <a class="text-white small text-decoration-none"
+                       href="account.php"
+                       title="Akun saya / ganti password">
                         <?= e($nav_user['name']) ?>
-                    </span>
+                    </a>
 
                     <a class="btn btn-warning btn-sm"
                        href="logout.php">

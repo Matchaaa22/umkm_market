@@ -6,23 +6,30 @@ Website e-commerce UMKM multi-vendor sederhana untuk proyek akademik.
 - PHP Native (PDO)
 - MySQL / MariaDB
 - Bootstrap 5
-- XAMPP
+- XAMPP (lokal) / Docker + Coolify (deploy, lihat `BRIEF.md`)
 
-## Cara menjalankan
+## Cara menjalankan (XAMPP)
 1. Instal dan jalankan Apache serta MySQL dari XAMPP.
 2. Salin folder `umkm_market` ke `C:\xampp\htdocs\`.
-3. Buka `http://localhost/phpmyadmin`.
-4. Buat/import database dengan memilih menu Import dan file `database.sql`.
-5. Pastikan pengaturan database di `config.php` sesuai dengan XAMPP lokal.
-6. Buka `http://localhost/umkm_market/`.
+3. Atur env lalu jalankan migrasi (database dibuat otomatis jika belum ada):
+   ```powershell
+   $env:ADMIN_EMAIL="admin@example.com"; $env:ADMIN_NAME="Administrator"; $env:ADMIN_PASSWORD="minimal-8-karakter"
+   php db/migrate.php
+   ```
+   Tanpa env `DB_*`, koneksi default XAMPP dipakai (`root`, tanpa password, database `umkm_market`).
+4. Buka `http://localhost/umkm_market/` dan login dengan akun admin di atas.
 
-## Akun admin demo
-- Email: `admin@ummarket.test`
-- Password: `password`
+## Migrasi database
+- File SQL bernomor di `db/migrations/` (`NNN_nama.sql`), dijalankan berurutan oleh `db/migrate.php`.
+- Versi yang sudah jalan dicatat di tabel `schema_migrations`. Jangan ubah file yang sudah diterapkan; tambah file baru.
+- Akun admin dibuat dari `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` hanya jika emailnya belum ada.
 
-Jika akun demo tidak bisa masuk, buat ulang hash password dengan PHP:
-`php -r "echo password_hash('password', PASSWORD_DEFAULT);"`
-Lalu ganti nilai password admin di tabel `users` dengan hash yang dihasilkan.
+## Ganti / reset password
+- Ganti password: klik nama pengguna di navbar (`account.php`), isi password lama dan baru.
+- Lupa password / admin terkunci (CLI):
+  ```powershell
+  $env:NEW_PASSWORD="password-baru-8-karakter"; php db/reset_password.php email@contoh.com
+  ```
 
 ## Akun penjual dan pembeli
 Buat melalui tombol Daftar. Saat mendaftar, pilih Pembeli atau Penjual UMKM.
@@ -52,3 +59,5 @@ Penjual wajib mengisi nama toko.
 - `order_items`: detail item pesanan
 - `reviews`: ulasan pelanggan
 - `promotions`: data promosi (tabel dasar untuk pengembangan berikutnya)
+- `product_variants`, `marketing_campaigns`, `vouchers`: variasi/stok, kampanye pemasaran, kode voucher
+- `schema_migrations`: pencatat migrasi

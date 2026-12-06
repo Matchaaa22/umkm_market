@@ -2,10 +2,9 @@
 .gitignore
 .env
 .env.*
-!.env.example
 *.md
-Dockerfile
 docker-compose.yml
 .dockerignore
 uploads/products/*
-!uploads/products/.gitkeep
+Dockerfile
+.gitattributes

@@ -10,6 +10,10 @@ services:
       DB_NAME: ${DB_NAME:-umkm_market}
       DB_USER: ${DB_USER:-umkm}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?ADMIN_EMAIL is required}
+      ADMIN_NAME: ${ADMIN_NAME:?ADMIN_NAME is required}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+      SOURCE_COMMIT: ${SOURCE_COMMIT:-unknown}   # set by Coolify; shown in the deploy log
     volumes:
       - uploads_data:/var/www/html/uploads
     expose:
@@ -30,7 +34,6 @@ services:
       TZ: Asia/Jakarta
     volumes:
       - db_data:/var/lib/mysql
-      - ./db/init:/docker-entrypoint-initdb.d:ro   # runs only on first boot
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s

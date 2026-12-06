@@ -31,7 +31,9 @@ function csrf_token() {
 function verify_csrf() {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $sent = $_POST['csrf'] ?? '';
-        if (!hash_equals($_SESSION['csrf'] ?? '', $sent)) {
+        $known = $_SESSION['csrf'] ?? '';
+        // Reject when the session has no token yet: hash_equals('', '') would otherwise pass.
+        if ($known === '' || !is_string($sent) || !hash_equals($known, $sent)) {
             http_response_code(419); exit('Permintaan tidak valid. Muat ulang halaman.');
         }
     }
