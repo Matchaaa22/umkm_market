@@ -24,7 +24,7 @@ lg('INFO', 'commit=' . (getenv('SOURCE_COMMIT') ?: 'unknown'));
 
 // --- PHP runtime
 foreach (['pdo_mysql', 'fileinfo'] as $ext) check(extension_loaded($ext), "php extension $ext", 'loaded', 'MISSING');
-foreach (['upload_max_filesize' => '4M', 'post_max_size' => '8M', 'display_errors' => '', 'expose_php' => ''] as $k => $want) {
+foreach (['upload_max_filesize' => '4M', 'post_max_size' => '8M', 'display_errors' => '', 'expose_php' => '', 'output_buffering' => '4096'] as $k => $want) {
     $v = ini_get($k);
     lg('INFO', "php.ini $k=" . var_export($v, true));
 }

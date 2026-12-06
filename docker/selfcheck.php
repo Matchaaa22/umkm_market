@@ -50,6 +50,8 @@ expect('login page', '/login.php', [200]);
 expect('static asset served', '/assets/style.css', [200]);
 expect('auth required (redirect)', '/account.php', [302]);
 expect('CSRF enforced on POST', '/login.php', [419], null, 'POST');
+foreach (['/seller.php', '/campaign.php', '/analytics.php', '/seller_orders.php', '/orders.php', '/admin.php'] as $p)
+    expect('protected page redirects (logged out)', $p, [302]);
 
 // Must NOT be publicly reachable
 foreach (['/Dockerfile', '/docker-compose.yml', '/.env.example', '/.gitattributes', '/database.sql', '/BRIEF.md', '/db/migrate.php', '/db/reset_password.php', '/docker/entrypoint.sh'] as $p)
