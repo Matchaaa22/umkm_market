@@ -42,6 +42,7 @@ Penjual wajib mengisi nama toko.
 - Keranjang berbasis session dan checkout demo
 - Riwayat pesanan pembeli
 - Ulasan produk
+- Voucher: seller membuat voucher potongan nominal per toko (`seller_vouchers.php`); pembeli mengklaim kode di checkout; admin hanya melihat (tab Voucher di dashboard admin). Detail: `BRIEF_VOUCHERS.md`
 - Dashboard admin dengan ringkasan pengguna, toko, produk, pesanan, pendapatan, produk terlaris
 
 ## Catatan batasan starter
@@ -59,5 +60,7 @@ Penjual wajib mengisi nama toko.
 - `order_items`: detail item pesanan
 - `reviews`: ulasan pelanggan
 - `promotions`: data promosi (tabel dasar untuk pengembangan berikutnya)
-- `product_variants`, `marketing_campaigns`, `vouchers`: variasi/stok, kampanye pemasaran, kode voucher
+- `product_variants`, `marketing_campaigns`: variasi/stok, kampanye pemasaran
+- `vouchers`: voucher per toko (kode unik per toko, potongan nominal, kuota, batas per pembeli, periode, status)
+- `voucher_usages`: jejak pemakaian voucher per pembeli dan pesanan
 - `schema_migrations`: pencatat migrasi

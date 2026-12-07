@@ -246,6 +246,11 @@ if ($role === 'seller' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $update->execute([$new_status, $order_id]);
 
+            // Pesanan dibatalkan: kembalikan kuota & jatah pakai voucher
+            if ($new_status === 'cancelled') {
+                release_voucher_usage($pdo, $order_id);
+            }
+
             $_SESSION['order_message'] =
                 'Status pesanan berhasil diperbarui.';
 

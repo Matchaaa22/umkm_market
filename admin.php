@@ -43,6 +43,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $action = $_POST['action'] ?? '';
 
+    // Admin hanya boleh MELIHAT voucher (read-only): tolak semua aksi voucher.
+    if (stripos($action, 'voucher') !== false) {
+        http_response_code(403);
+        exit('Akses ditolak. Admin hanya dapat melihat voucher.');
+    }
+
     try {
 
         /* EDIT PENGGUNA */
@@ -148,6 +154,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ");
 
             $stmt->execute([$status, $id]);
+
+            // Pesanan dibatalkan: kembalikan kuota & jatah pakai voucher
+            if ($status === 'cancelled') {
+                release_voucher_usage($pdo, $id);
+            }
 
             adminRedirect('orders', 'Status pesanan berhasil diperbarui.');
 
@@ -290,7 +301,8 @@ $allowedTabs = [
     'users',
     'stores',
     'products',
-    'orders'
+    'orders',
+    'vouchers'
 ];
 
 if (!in_array($tab, $allowedTabs, true)) {
@@ -420,6 +432,10 @@ include 'header.php';
 
         <a href="admin.php?tab=orders" class="<?= $tab === 'orders' ? 'active' : '' ?>">
             <i class="bi bi-cart-check me-2"></i> Kelola Transaksi
+        </a>
+
+        <a href="admin.php?tab=vouchers" class="<?= $tab === 'vouchers' ? 'active' : '' ?>">
+            <i class="bi bi-ticket-perforated me-2"></i> Voucher
         </a>
 
         <hr class="border-secondary">
@@ -1006,6 +1022,7 @@ include 'header.php';
                                     <th>Pembeli</th>
                                     <th>Telepon</th>
                                     <th>Total</th>
+                                    <th>Voucher</th>
                                     <th>Status</th>
                                     <th>Tanggal</th>
                                     <th>Ubah Status</th>
@@ -1024,6 +1041,16 @@ include 'header.php';
                                         </td>
                                         <td><?= e($o['phone']) ?></td>
                                         <td><?= rupiah($o['total_amount']) ?></td>
+                                        <td>
+                                            <?php if (!empty($o['voucher_code'])): ?>
+                                                <strong><?= e($o['voucher_code']) ?></strong>
+                                                <div class="small text-success">
+                                                    -<?= rupiah($o['discount_amount']) ?>
+                                                </div>
+                                            <?php else: ?>
+                                                <span class="text-muted">-</span>
+                                            <?php endif; ?>
+                                        </td>
                                         <td>
                                             <span class="badge bg-secondary">
                                                 <?= e($o['status']) ?>
@@ -1061,12 +1088,117 @@ include 'header.php';
 
                                 <?php if (!$orderList): ?>
                                     <tr>
-                                        <td colspan="7" class="text-center text-muted">
+                                        <td colspan="8" class="text-center text-muted">
                                             Transaksi tidak ditemukan.
                                         </td>
                                     </tr>
                                 <?php endif; ?>
 
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        <?php elseif ($tab === 'vouchers'): ?>
+
+            <h1 class="h3 mb-1">Voucher</h1>
+            <p class="text-muted mb-4">
+                Daftar voucher yang dibuat seller (hanya lihat, admin tidak dapat membuat atau mengubah voucher).
+            </p>
+
+            <?php
+            $vStatus = $_GET['status'] ?? '';
+            $vSql = "
+                SELECT v.*, s.store_name
+                FROM vouchers v
+                JOIN stores s ON s.id = v.store_id
+            ";
+            $vParams = [];
+
+            if ($q !== '') {
+                $vSql .= " WHERE (v.code LIKE ? OR s.store_name LIKE ? OR v.title LIKE ?)";
+                $vParams = ["%$q%", "%$q%", "%$q%"];
+            }
+
+            $vSql .= " ORDER BY v.created_at DESC, v.id DESC";
+
+            $vStmt = $pdo->prepare($vSql);
+            $vStmt->execute($vParams);
+            $voucherList = $vStmt->fetchAll(PDO::FETCH_ASSOC);
+            $vToday = (string)$pdo->query('SELECT CURDATE()')->fetchColumn();
+
+            if (in_array($vStatus, ['valid', 'invalid'], true)) {
+                $voucherList = array_values(array_filter(
+                    $voucherList,
+                    fn($v) => voucher_status($v, $vToday)['valid'] === ($vStatus === 'valid')
+                ));
+            }
+            ?>
+
+            <form method="get" class="d-flex gap-2 mb-3">
+                <input type="hidden" name="tab" value="vouchers">
+                <input type="search" name="q" class="form-control admin-search"
+                    placeholder="Cari kode, judul, atau nama toko..." value="<?= e($q) ?>">
+                <select name="status" class="form-select" style="max-width:180px">
+                    <option value="">Semua status</option>
+                    <option value="valid" <?= $vStatus === 'valid' ? 'selected' : '' ?>>Berlaku</option>
+                    <option value="invalid" <?= $vStatus === 'invalid' ? 'selected' : '' ?>>Tidak berlaku</option>
+                </select>
+                <button class="btn btn-primary">Cari</button>
+            </form>
+
+            <div class="card admin-card">
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table admin-table">
+                            <thead>
+                                <tr>
+                                    <th>Toko</th>
+                                    <th>Kode</th>
+                                    <th>Potongan</th>
+                                    <th>Min. Subtotal</th>
+                                    <th>Periode</th>
+                                    <th>Terpakai / Kuota</th>
+                                    <th>Per Pembeli</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($voucherList as $v): $vs = voucher_status($v, $vToday); ?>
+                                    <tr>
+                                        <td><?= e($v['store_name']) ?></td>
+                                        <td>
+                                            <strong><?= e($v['code']) ?></strong>
+                                            <div class="small text-muted"><?= e($v['title']) ?></div>
+                                        </td>
+                                        <td><?= rupiah($v['discount_value']) ?></td>
+                                        <td><?= rupiah($v['min_purchase']) ?></td>
+                                        <td class="small">
+                                            <?= $v['start_date'] ? e(date('d-m-Y', strtotime($v['start_date']))) : '-' ?>
+                                            s/d
+                                            <?= $v['valid_until'] ? e(date('d-m-Y', strtotime($v['valid_until']))) : '-' ?>
+                                        </td>
+                                        <td><?= (int)$v['used_count'] ?> / <?= (int)$v['quota'] ?></td>
+                                        <td><?= (int)$v['limit_per_user'] ?>x</td>
+                                        <td>
+                                            <span class="badge bg-<?= $vs['valid'] ? 'success' : 'secondary' ?>">
+                                                <?= e($vs['label']) ?>
+                                            </span>
+                                            <?php if ($vs['reason']): ?>
+                                                <div class="small text-muted"><?= e($vs['reason']) ?></div>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+
+                                <?php if (!$voucherList): ?>
+                                    <tr>
+                                        <td colspan="8" class="text-center text-muted">
+                                            Voucher tidak ditemukan.
+                                        </td>
+                                    </tr>
+                                <?php endif; ?>
                             </tbody>
                         </table>
                     </div>

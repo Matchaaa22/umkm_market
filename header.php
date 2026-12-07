@@ -77,6 +77,12 @@ $nav_user = current_user();
                     </li>
 
                     <li class="nav-item">
+                        <a class="nav-link" href="seller_vouchers.php">
+                            Voucher
+                        </a>
+                    </li>
+
+                    <li class="nav-item">
                         <a class="nav-link" href="analytics.php">
                             Analitik
                         </a>

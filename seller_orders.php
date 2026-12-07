@@ -45,6 +45,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $store['id']
     ]);
 
+    // Pesanan dibatalkan: kembalikan kuota & jatah pakai voucher
+    if ($status === 'cancelled' && $stmt->rowCount() > 0) {
+        release_voucher_usage($pdo, $order_id);
+    }
+
     flash('Status pesanan diperbarui.');
     redirect('seller_orders.php');
 }

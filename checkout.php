@@ -61,11 +61,13 @@ $old = [
     'shipping_method' => 'regular',
     'payment_method' => 'cod',
     'voucher_code' => '',
+    'voucher_store_id' => '',
     'notes' => ''
 ];
 
 $error = '';
 $items = [];
+$storeSubtotals = [];
 $subtotal = 0;
 $shippingCost = 10000;
 $discount = 0;
@@ -82,6 +84,7 @@ $loadItems = function ($lock = false) use (
 ) {
     $result = [];
     $subtotalValue = 0;
+    $storeSubtotalsValue = [];
 
     foreach ($cart as $productId => $quantity) {
 
@@ -89,7 +92,7 @@ $loadItems = function ($lock = false) use (
         $quantity = max(1, (int)$quantity);
 
         $sql = "
-            SELECT id, name, price, stock, status
+            SELECT id, store_id, name, price, stock, status
             FROM products
             WHERE id = ?
         ";
@@ -166,8 +169,13 @@ $loadItems = function ($lock = false) use (
         $price = (float)$product['price'];
         $itemSubtotal = $price * $quantity;
 
+        $storeId = (int)$product['store_id'];
+        $storeSubtotalsValue[$storeId] =
+            ($storeSubtotalsValue[$storeId] ?? 0) + $itemSubtotal;
+
         $result[] = [
             'product_id' => $productId,
+            'store_id' => $storeId,
             'name' => $product['name'],
             'price' => $price,
             'quantity' => $quantity,
@@ -181,7 +189,8 @@ $loadItems = function ($lock = false) use (
 
     return [
         'items' => $result,
-        'subtotal' => $subtotalValue
+        'subtotal' => $subtotalValue,
+        'store_subtotals' => $storeSubtotalsValue
     ];
 };
 
@@ -194,6 +203,7 @@ try {
 
     $items = $data['items'];
     $subtotal = $data['subtotal'];
+    $storeSubtotals = $data['store_subtotals'];
 
     $shippingCost = $shippingOptions['regular']['cost'];
     $total = $subtotal + $shippingCost;
@@ -217,8 +227,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $shippingMethod = $old['shipping_method'];
     $paymentMethod = $old['payment_method'];
     $voucherCode = strtoupper($old['voucher_code']);
+    $old['voucher_code'] = $voucherCode;
+    $chosenStoreId = ctype_digit($old['voucher_store_id'])
+        ? (int)$old['voucher_store_id']
+        : null;
 
-    if ($old['recipient_name'] === '') {
+    // "claim" hanya memeriksa voucher (tanpa membuat pesanan); hasilnya ditampilkan di bawah.
+    $action = ($_POST['action'] ?? 'order') === 'claim' ? 'claim' : 'order';
+
+    if ($action === 'claim') {
+        // tidak ada validasi data penerima pada klaim voucher
+    } elseif ($old['recipient_name'] === '') {
         $error = 'Nama penerima wajib diisi.';
     } elseif ($old['address'] === '') {
         $error = 'Alamat pengiriman wajib diisi.';
@@ -230,7 +249,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Metode pembayaran tidak valid.';
     }
 
-    if ($error === '') {
+    if ($error === '' && $action === 'order') {
 
         try {
 
@@ -241,57 +260,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $items = $data['items'];
             $subtotal = $data['subtotal'];
+            $storeSubtotals = $data['store_subtotals'];
 
             $shippingCost = $shippingOptions[$shippingMethod]['cost'];
             $discount = 0;
+            $voucher = null;
 
             // ==================================
-            // VALIDASI VOUCHER
+            // VALIDASI VOUCHER (ulang di server)
             // ==================================
+            // Voucher hanya cocok dengan toko yang produknya ada di keranjang.
+            // Baris voucher dikunci (FOR UPDATE) agar kuota tidak terlewati.
 
             if ($voucherCode !== '') {
 
-                $voucherQuery = $pdo->prepare("
-                    SELECT *
-                    FROM vouchers
-                    WHERE code = ?
-                    AND is_active = 1
-                    AND (
-                        valid_until IS NULL
-                        OR valid_until >= CURDATE()
-                    )
-                    LIMIT 1
-                ");
+                $vres = resolve_voucher(
+                    $pdo,
+                    $voucherCode,
+                    $storeSubtotals,
+                    $chosenStoreId,
+                    (int)current_user()['id'],
+                    true
+                );
 
-                $voucherQuery->execute([$voucherCode]);
-
-                $voucher = $voucherQuery->fetch(PDO::FETCH_ASSOC);
-
-                if (!$voucher) {
+                if ($vres['status'] === 'choose') {
                     throw new Exception(
-                        'Kode voucher tidak valid atau sudah kedaluwarsa.'
+                        'Kode voucher dipakai beberapa toko di keranjang. ' .
+                        'Pilih toko untuk voucher, lalu klik Klaim.'
                     );
                 }
 
-                if ($subtotal < (float)$voucher['min_purchase']) {
-                    throw new Exception(
-                        'Minimal belanja untuk voucher ini adalah ' .
-                        rupiah($voucher['min_purchase'])
-                    );
+                if ($vres['status'] === 'error') {
+                    throw new Exception($vres['message']);
                 }
 
-                if ($voucher['discount_type'] === 'percent') {
-
-                    $discount = $subtotal *
-                        ((float)$voucher['discount_value'] / 100);
-
-                } else {
-
-                    $discount = (float)$voucher['discount_value'];
-
-                }
-
-                $discount = min($discount, $subtotal);
+                $voucher = $vres['voucher'];
+                $discount = $vres['discount'];
             }
 
             $total = $subtotal + $shippingCost - $discount;
@@ -312,12 +316,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     shipping_cost,
                     payment_method,
                     voucher_code,
+                    voucher_id,
                     discount_amount,
                     notes
                 )
                 VALUES (
                     ?, ?, ?, ?, ?, 'pending',
-                    ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?
                 )
             ");
 
@@ -330,12 +335,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $shippingMethod,
                 $shippingCost,
                 $paymentMethod,
-                $voucherCode !== '' ? $voucherCode : null,
+                $voucher ? $voucher['code'] : null,
+                $voucher ? (int)$voucher['id'] : null,
                 $discount,
                 $old['notes']
             ]);
 
             $orderId = (int)$pdo->lastInsertId();
+
+            // Catat pemakaian voucher (jejak per pembeli + penghitung kuota)
+            if ($voucher) {
+
+                $pdo->prepare("
+                    INSERT INTO voucher_usages
+                    (voucher_id, user_id, order_id, discount_amount)
+                    VALUES (?, ?, ?, ?)
+                ")->execute([
+                    (int)$voucher['id'],
+                    current_user()['id'],
+                    $orderId,
+                    $discount
+                ]);
+
+                $pdo->prepare("
+                    UPDATE vouchers
+                    SET used_count = used_count + 1
+                    WHERE id = ?
+                ")->execute([(int)$voucher['id']]);
+            }
 
             // ==================================
             // SIMPAN DETAIL DAN KURANGI STOK
@@ -445,6 +472,31 @@ if (isset($shippingOptions[$old['shipping_method']])) {
         $shippingOptions[$old['shipping_method']]['cost'];
 }
 
+// Status voucher untuk ditampilkan (tanpa mengunci / mengubah data).
+// Rincian diskon hanya muncul bila voucher dipakai.
+$voucherView = null;
+$discount = 0;
+
+if ($items && $old['voucher_code'] !== '') {
+    $chosen = ctype_digit($old['voucher_store_id'])
+        ? (int)$old['voucher_store_id']
+        : null;
+
+    $voucherView = resolve_voucher(
+        $pdo,
+        $old['voucher_code'],
+        $storeSubtotals,
+        $chosen,
+        (int)current_user()['id']
+    );
+
+    if ($voucherView['status'] === 'ok') {
+        $discount = $voucherView['discount'];
+    }
+}
+
+$total = $subtotal + $shippingCost - $discount;
+
 $page_title = 'Checkout';
 include 'header.php';
 ?>
@@ -472,6 +524,10 @@ include 'header.php';
 
         <input type="hidden" name="csrf"
                value="<?= e(csrf_token()) ?>">
+
+        <!-- Tombol bawaan saat tekan Enter: buat pesanan (bukan klaim voucher) -->
+        <button type="submit" name="action" value="order"
+                class="d-none" tabindex="-1" aria-hidden="true"></button>
 
         <div class="row g-4">
 
@@ -747,7 +803,7 @@ include 'header.php';
                         <hr>
 
                         <div class="d-flex justify-content-between mb-2">
-                            <span>Subtotal Produk</span>
+                            <span>Subtotal (jumlah item &times; harga)</span>
                             <strong><?= rupiah($subtotal) ?></strong>
                         </div>
 
@@ -758,12 +814,18 @@ include 'header.php';
                             </strong>
                         </div>
 
-                        <div class="d-flex justify-content-between mb-2">
-                            <span>Diskon</span>
-                            <strong id="discountDisplay">
-                                Dihitung saat pesanan dibuat
-                            </strong>
-                        </div>
+                        <?php if ($discount > 0): ?>
+                            <div class="d-flex justify-content-between mb-2 text-success">
+                                <span>
+                                    Diskon voucher
+                                    (<?= e($voucherView['voucher']['code']) ?>,
+                                    <?= e($voucherView['voucher']['store_name']) ?>)
+                                </span>
+                                <strong id="discountDisplay">
+                                    -<?= rupiah($discount) ?>
+                                </strong>
+                            </div>
+                        <?php endif; ?>
 
                         <hr>
 
@@ -773,15 +835,65 @@ include 'header.php';
                                 Kode Voucher
                             </label>
 
-                            <input type="text"
-                                   name="voucher_code"
-                                   class="form-control text-uppercase"
-                                   placeholder="Contoh: HEMAT10"
-                                   value="<?= e($old['voucher_code']) ?>">
+                            <div class="input-group">
+                                <input type="text"
+                                       name="voucher_code"
+                                       id="voucherCode"
+                                       class="form-control text-uppercase"
+                                       placeholder="Contoh: RAMADHANSALE"
+                                       maxlength="50"
+                                       value="<?= e($old['voucher_code']) ?>">
 
-                            <small class="text-muted">
-                                Masukkan kode voucher jika tersedia.
-                            </small>
+                                <button type="submit"
+                                        name="action"
+                                        value="claim"
+                                        id="claimBtn"
+                                        formnovalidate
+                                        class="btn btn-outline-primary">
+                                    Klaim
+                                </button>
+                            </div>
+
+                            <?php if ($voucherView && $voucherView['status'] === 'choose'): ?>
+                                <div class="mt-2">
+                                    <label class="form-label small mb-1">
+                                        Kode ini dipakai beberapa toko di keranjang.
+                                        Pilih toko untuk voucher:
+                                    </label>
+                                    <select name="voucher_store_id"
+                                            class="form-select form-select-sm">
+                                        <option value="">-- Pilih toko --</option>
+                                        <?php foreach ($voucherView['choices'] as $choice): ?>
+                                            <option value="<?= (int)$choice['store_id'] ?>">
+                                                <?= e($choice['store_name']) ?>
+                                                (potongan <?= rupiah($choice['discount_value']) ?>)
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <small class="text-muted">
+                                        Setelah memilih, klik Klaim.
+                                    </small>
+                                </div>
+                            <?php elseif ($voucherView && $voucherView['status'] === 'ok'): ?>
+                                <input type="hidden" name="voucher_store_id"
+                                       value="<?= (int)$voucherView['voucher']['store_id'] ?>">
+                                <div class="small text-success mt-1">
+                                    <i class="bi bi-check-circle me-1"></i>
+                                    Voucher dari <?= e($voucherView['voucher']['store_name']) ?>
+                                    diklaim: potongan <?= rupiah($discount) ?>.
+                                </div>
+                            <?php elseif ($voucherView && $voucherView['status'] === 'error'
+                                          && $voucherView['message'] !== $error): ?>
+                                <div class="small text-danger mt-1">
+                                    <?= e($voucherView['message']) ?>
+                                </div>
+                            <?php endif; ?>
+
+                            <?php if (!$voucherView): ?>
+                                <small class="text-muted">
+                                    Masukkan kode voucher dari toko produk yang kamu beli, lalu klik Klaim.
+                                </small>
+                            <?php endif; ?>
                         </div>
 
                         <div class="bg-light rounded p-3 mb-3">
@@ -791,17 +903,21 @@ include 'header.php';
 
                                 <strong class="text-primary fs-5"
                                         id="totalDisplay">
-                                    <?= rupiah($subtotal + $shippingCost) ?>
+                                    <?= rupiah($total) ?>
                                 </strong>
                             </div>
 
-                            <small class="text-muted">
-                                Total akhir akan disesuaikan setelah voucher divalidasi.
-                            </small>
+                            <?php if ($discount > 0): ?>
+                                <small class="text-muted">
+                                    Sudah dikurangi voucher.
+                                </small>
+                            <?php endif; ?>
 
                         </div>
 
                         <button type="submit"
+                                name="action"
+                                value="order"
                                 class="btn btn-primary btn-lg w-100">
                             <i class="bi bi-bag-check me-2"></i>
                             Buat Pesanan
@@ -989,6 +1105,18 @@ document.addEventListener('DOMContentLoaded', function () {
     );
 
     const subtotal = <?= json_encode((float)$subtotal) ?>;
+    const discount = <?= json_encode((float)$discount) ?>;
+
+    // Enter di kolom voucher = klaim voucher, bukan membuat pesanan
+    const voucherInput = document.getElementById('voucherCode');
+    if (voucherInput) {
+        voucherInput.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter') {
+                ev.preventDefault();
+                document.getElementById('claimBtn').click();
+            }
+        });
+    }
 
     const shippingCosts = {
         regular: 10000,
@@ -1022,7 +1150,7 @@ document.addEventListener('DOMContentLoaded', function () {
         shippingDisplay.textContent = formatRupiah(cost);
 
         totalDisplay.textContent =
-            formatRupiah(subtotal + cost);
+            formatRupiah(subtotal + cost - discount);
     }
 
     shippingRadios.forEach(function (radio) {
